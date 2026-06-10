@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ANOMALY_THRESHOLD } from '../data/mockData';
 import { AlertModal, PromptModal } from '../components/Modal';
+
+const ANOMALY_THRESHOLD = 0.35;
 
 const SEVERITY_ORDER = { High: 0, Medium: 1, Low: 2 };
 
@@ -52,16 +53,16 @@ export default function AlertsView() {
     const fetchData = async () => {
       try {
         const [alertsRes, machinesRes] = await Promise.all([
-          fetch('http://localhost:5000/api/alerts'),
-          fetch('http://localhost:5000/api/equipment')
+          fetch('http://127.0.0.1:5000/api/alerts'),
+          fetch('http://127.0.0.1:5000/api/equipment')
         ]);
         if (alertsRes.ok) {
           const data = await alertsRes.json();
           // Normalize severity to uppercase first letter for UI consistency
           const normalized = data.map(a => ({
             ...a,
-            severity: a.severity.charAt(0).toUpperCase() + a.severity.slice(1).toLowerCase(),
-            datetime: new Date(a.triggered_at).toLocaleString()
+            severity: a.severity ? (a.severity.charAt(0).toUpperCase() + a.severity.slice(1).toLowerCase()) : 'Low',
+            datetime: a.triggered_at ? new Date(a.triggered_at).toLocaleString() : ''
           }));
           setAlerts(normalized);
         }
@@ -69,7 +70,7 @@ export default function AlertsView() {
           setMachines(await machinesRes.json());
         }
       } catch (err) {
-        console.error("Failed to fetch alerts", err);
+        console.error("Error fetching live database telemetry:", err);
       } finally {
         setLoading(false);
       }
@@ -89,7 +90,7 @@ export default function AlertsView() {
     setResolvePrompt(null);
 
     try {
-      const res = await fetch('http://localhost:5000/api/alerts/resolve', {
+      const res = await fetch('http://127.0.0.1:5000/api/alerts/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ alert_id, equipment_id, technician, action_taken })
@@ -131,13 +132,13 @@ export default function AlertsView() {
     return sortDir === 'asc' ? ' ↑' : ' ↓';
   };
 
-  const activeAlerts = alerts.filter(a => a.resolved === 0);
-  const highCount   = activeAlerts.filter(a => a.severity === 'High').length;
-  const medCount    = activeAlerts.filter(a => a.severity === 'Medium').length;
-  const lowCount    = activeAlerts.filter(a => a.severity === 'Low').length;
+  const activeAlerts = alerts.filter(a => !a.resolved);
+  const highCount   = activeAlerts.filter(a => a.severity?.toLowerCase() === 'high').length;
+  const medCount    = activeAlerts.filter(a => a.severity?.toLowerCase() === 'medium').length;
+  const lowCount    = activeAlerts.filter(a => a.severity?.toLowerCase() === 'low').length;
 
-  if (loading && alerts.length === 0) {
-    return <div style={{ padding: 40, color: 'var(--text-muted)' }}>Loading alerts...</div>;
+  if (loading) {
+    return <div className="text-white p-6">Loading Live Database Telemetry...</div>;
   }
 
   return (

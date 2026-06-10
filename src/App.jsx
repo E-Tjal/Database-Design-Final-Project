@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
-import { useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import './index.css';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import OverviewView from './views/OverviewView';
 import AlertsView from './views/AlertsView';
 import AnalyticsView from './views/AnalyticsView';
+import FloatingAIWidget from './components/FloatingAIWidget';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -92,6 +92,7 @@ export default function App() {
       <main className="main-content">
         {renderView()}
       </main>
+      <FloatingAIWidget />
     </div>
   );
 }

@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ANOMALY_THRESHOLD } from '../data/mockData';
-
 import MachineCard from '../components/MachineCard';
-
 
 export default function OverviewView() {
   const [machines, setMachines] = useState([]);
@@ -13,8 +11,8 @@ export default function OverviewView() {
     const fetchData = async () => {
       try {
         const [machinesRes, alertsRes] = await Promise.all([
-          fetch('http://localhost:5000/api/equipment/summary'),
-          fetch('http://localhost:5000/api/alerts')
+          fetch('http://127.0.0.1:5000/api/equipment/summary'),
+          fetch('http://127.0.0.1:5000/api/alerts')
         ]);
         
         if (machinesRes.ok) setMachines(await machinesRes.json());
@@ -27,7 +25,7 @@ export default function OverviewView() {
     };
 
     fetchData();
-    const interval = setInterval(fetchData, 5000); // Poll every 5s
+    const interval = setInterval(fetchData, 5000); // Live poll sync loop
     return () => clearInterval(interval);
   }, []);
 
@@ -35,12 +33,31 @@ export default function OverviewView() {
     return <div style={{ padding: 40, color: 'var(--text-muted)' }}>Connecting to database...</div>;
   }
 
-  const activeAlerts = alerts.filter(a => a.resolved === 0);
+  // ── 1. LIVE ALERT & SEVERITY COUNTERS ──
+  // Based on your DDL: resolved values use TINYINT (0 or 1). severity string stores 'high', 'medium', or 'low'
+  const activeAlerts = alerts.filter(a => !a.resolved);
   const totalAlerts = activeAlerts.length;
-  const highAlerts = activeAlerts.filter(a => a.severity === 'high').length;
-  const medAlerts = activeAlerts.filter(a => a.severity === 'medium').length;
-  const activeCount = machines.filter(m => m.status === 'Active').length;
-  const healthPct = machines.length ? Math.round((machines.reduce((acc, m) => acc + m.lastScore, 0) / machines.length) * 100) : 100;
+  
+  const highAlerts = activeAlerts.filter(a => a.severity?.toLowerCase() === 'high').length;
+  const medAlerts = activeAlerts.filter(a => a.severity?.toLowerCase() === 'medium').length;
+
+  // ── 2. LIVE MACHINE ACTIVE COUNTER ──
+  // Matches the lowercase 'active' string seeded from your SQL DDL file safely
+  const activeCount = machines.filter(m => m.status?.toLowerCase() === 'active').length;
+
+  // ── 3. HEALTH INDEX SCALING MATRIX ──
+  // Checks both potential naming schemes (`lastScore` or `anomaly_score`) coming from your Flask aggregate JSON
+  const avgScore = machines.length 
+    ? machines.reduce((acc, m) => {
+        const score = parseFloat(m.lastScore) ?? parseFloat(m.anomaly_score) ?? 0;
+        return acc + (isNaN(score) ? 0 : score);
+      }, 0) / machines.length 
+    : 0;
+
+  // Dynamically maps out the percentage bar accurately
+  const healthPct = machines.length 
+    ? Math.min(100, Math.max(0, Math.round(avgScore <= 1 ? avgScore * 100 : avgScore)))
+    : 100;
 
   return (
     <div className="view" id="view-overview">
@@ -57,6 +74,7 @@ export default function OverviewView() {
             <div className="summary-widget-label">Machines Monitored</div>
           </div>
         </div>
+        
         <div className="summary-widget">
           <div className="summary-widget-icon success">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-active)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -70,6 +88,7 @@ export default function OverviewView() {
             <div className="summary-widget-label">Active &amp; Normal</div>
           </div>
         </div>
+
         <div className="summary-widget">
           <div className="summary-widget-icon warn">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-warn)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -84,6 +103,7 @@ export default function OverviewView() {
             <div className="summary-widget-label">Total Anomalies</div>
           </div>
         </div>
+
         <div className="summary-widget">
           <div className="summary-widget-icon danger">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-danger)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -116,9 +136,9 @@ export default function OverviewView() {
             className="health-bar-fill"
             style={{
               width: `${healthPct}%`,
-              background: healthPct > 60
+              background: healthPct > 70
                 ? 'var(--color-active)'
-                : healthPct > 40
+                : healthPct > 45
                   ? 'var(--color-warn)'
                   : 'var(--color-danger)',
             }}
@@ -127,15 +147,15 @@ export default function OverviewView() {
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 13, color: 'var(--text-muted)' }}>
           <span>Critical (0%)</span>
           <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-            Avg Score: {(machines.reduce((a, m) => a + m.lastScore, 0) / machines.length).toFixed(3)}
-            &nbsp;·&nbsp;Threshold: {0.35}
+            Avg Score: {avgScore.toFixed(3)}
+            &nbsp;·&nbsp;Threshold: {ANOMALY_THRESHOLD || 0.35}
             &nbsp;·&nbsp;{medAlerts} Medium Alerts
           </span>
           <span>Optimal (100%)</span>
         </div>
       </div>
 
-      {/* ── Machine Cards ── */}
+      {/* ── Machine Cards Grid ── */}
       <div className="section-header">
         <div>
           <div className="section-title">Machine Status</div>
@@ -144,7 +164,9 @@ export default function OverviewView() {
       </div>
 
       <div className="grid-3">
-        {machines.map(m => <MachineCard key={m.id} machine={m} />)}
+        {machines.map(m => (
+          <MachineCard key={m.equipment_id || m.id} machine={m} />
+        ))}
       </div>
     </div>
   );
